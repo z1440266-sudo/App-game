@@ -1,0 +1,75 @@
+name: Build Android APK and Windows EXE
+on:
+  push:
+    paths:
+      - 'game-source.zip'
+      - '.github/workflows/build-apps.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - uses: actions/setup-java@v4
+        with: { distribution: 'temurin', java-version: '21' }
+      - uses: android-actions/setup-android@v3
+      - name: Prepare web game
+        run: |
+          test -f game-source.zip
+          mkdir -p www
+          unzip -o game-source.zip -d www
+          test -f www/index.html
+          test -f www/game.js
+      - name: Create Capacitor Android project
+        run: |
+          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
+          npx cap add android
+          npx cap sync android
+      - name: Build APK
+        working-directory: android
+        run: chmod +x gradlew && ./gradlew assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Endless-Road-Android-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - name: Prepare web game
+        shell: pwsh
+        run: |
+          if (!(Test-Path 'game-source.zip')) { throw 'game-source.zip is missing' }
+          New-Item -ItemType Directory -Force -Path www | Out-Null
+          Expand-Archive -Path game-source.zip -DestinationPath www -Force
+          if (!(Test-Path 'www/index.html')) { throw 'index.html missing in source archive' }
+      - name: Build Windows installer
+        run: |
+          npm install
+          npm run dist:win
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Endless-Road-Windows-EXE
+          path: dist/*.exe
+          if-no-files-found: error
+  release:
+    needs: [android, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: Endless-Road-Android-APK, path: release-files }
+      - uses: actions/download-artifact@v4
+        with: { name: Endless-Road-Windows-EXE, path: release-files }
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: Endless Road build ${{ github.run_number }}
+          generate_release_notes: true
+          files: release-files/*
