@@ -1,0 +1,173 @@
+name: Build Android APK and Windows EXE
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "source/**"
+      - ".github/workflows/build.yml"
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract game source
+        run: |
+          mkdir -p game-source
+          unzip -o "source/جاده بیپایان.zip" -d game-source
+          test -f game-source/index.html
+          test -f game-source/game.js
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Create Android project
+        run: |
+          mkdir -p android/app/src/main/java/com/endlessroad/game android/app/src/main/assets/www
+          cp -R game-source/. android/app/src/main/assets/www/
+          cat > android/settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }
+          rootProject.name = "EndlessRoad"
+          include(":app")
+          EOF
+          cat > android/build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application' version '8.7.3' apply false
+          }
+          EOF
+          cat > android/gradle.properties <<'EOF'
+          org.gradle.jvmargs=-Xmx2g -Dfile.encoding=UTF-8
+          android.useAndroidX=true
+          EOF
+          cat > android/app/build.gradle <<'EOF'
+          plugins { id 'com.android.application' }
+          android {
+              namespace 'com.endlessroad.game'
+              compileSdk 35
+              defaultConfig {
+                  applicationId 'com.endlessroad.game'
+                  minSdk 26
+                  targetSdk 28
+                  versionCode 1
+                  versionName '1.0'
+              }
+          }
+          EOF
+          cat > android/app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <application android:theme="@android:style/Theme.Material.Light.NoActionBar" android:label="جاده بی‌پایان" android:usesCleartextTraffic="true" android:hardwareAccelerated="true">
+                  <activity android:name=".MainActivity" android:screenOrientation="unspecified" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN"/>
+                          <category android:name="android.intent.category.LAUNCHER"/>
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+          cat > android/app/src/main/java/com/endlessroad/game/MainActivity.kt <<'EOF'
+          package com.endlessroad.game
+          import android.app.Activity
+          import android.os.Bundle
+          import android.webkit.WebChromeClient
+          import android.webkit.WebView
+          import android.webkit.WebViewClient
+          import android.view.View
+          class MainActivity : Activity() {
+              private lateinit var web: WebView
+              @Suppress("DEPRECATION")
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  window.decorView.systemUiVisibility = (View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN)
+                  web = WebView(this)
+                  web.settings.javaScriptEnabled = true
+                  web.settings.domStorageEnabled = true
+                  web.settings.allowFileAccess = true
+                  web.settings.mediaPlaybackRequiresUserGesture = false
+                  web.webChromeClient = WebChromeClient()
+                  web.webViewClient = WebViewClient()
+                  setContentView(web)
+                  web.loadUrl("file:///android_asset/www/index.html")
+              }
+              override fun onBackPressed() {
+                  if (::web.isInitialized && web.canGoBack()) web.goBack() else super.onBackPressed()
+              }
+          }
+          EOF
+      - name: Build APK
+        working-directory: android
+        run: gradle assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: endless-road-android-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract game source
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force game-source | Out-Null
+          Expand-Archive -LiteralPath "source/جاده بیپایان.zip" -DestinationPath game-source -Force
+          if (!(Test-Path "game-source/index.html")) { throw "index.html not found in ZIP" }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Create Electron wrapper
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force pc-app | Out-Null
+          Copy-Item -Recurse game-source pc-app/game-source
+          @'
+          {
+            "name": "endless-road",
+            "version": "1.0.0",
+            "description": "جاده بی‌پایان",
+            "main": "main.js",
+            "scripts": { "dist": "electron-builder --win nsis --x64" },
+            "devDependencies": { "electron": "^33.2.1", "electron-builder": "^25.1.8" },
+            "build": {
+              "appId": "com.endlessroad.game",
+              "productName": "جاده بی‌پایان",
+              "directories": { "output": "dist" },
+              "files": ["main.js", "game-source/**/*"],
+              "win": { "target": ["nsis"], "artifactName": "Endless-Road-Setup.exe" },
+              "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true }
+            }
+          }
+          '@ | Set-Content -Encoding utf8 pc-app/package.json
+          @'
+          const { app, BrowserWindow } = require("electron");
+          const path = require("path");
+          function createWindow() {
+            const win = new BrowserWindow({
+              width: 1280, height: 800, minWidth: 720, minHeight: 480,
+              backgroundColor: "#07090f",
+              webPreferences: { contextIsolation: true, nodeIntegration: false }
+            });
+            win.loadFile(path.join(__dirname, "game-source", "index.html"));
+          }
+          app.whenReady().then(() => {
+            createWindow();
+            app.on("activate", () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
+          });
+          app.on("window-all-closed", () => { if (process.platform !== "darwin") app.quit(); });
+          '@ | Set-Content -Encoding utf8 pc-app/main.js
+      - name: Install and package
+        working-directory: pc-app
+        run: |
+          npm install
+          npm run dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: endless-road-windows-exe
+          path: pc-app/dist/*.exe
+          if-no-files-found: error
