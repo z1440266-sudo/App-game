@@ -91,10 +91,10 @@ jobs:
           from pathlib import Path
           import re
           s = Path("game-source/index.html").read_text(encoding="utf-8")
-          blocks = re.findall(r"<script\\b[^>]*>([\\s\\S]*?)</script>", s, re.I)
+          blocks = re.findall(r"<script\b[^>]*>([\s\S]*?)</script>", s, re.I)
           if not blocks:
               raise SystemExit("No inline game script found")
-          Path("/tmp/endless-road-check.js").write_text("\\n".join(blocks), encoding="utf-8")
+          Path("/tmp/endless-road-check.js").write_text("\n".join(blocks), encoding="utf-8")
           PY
           node --check /tmp/endless-road-check.js
       - uses: actions/setup-java@v4
