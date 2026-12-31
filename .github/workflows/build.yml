@@ -21,6 +21,32 @@ jobs:
           mkdir -p game-source
           cp index.html game-source/index.html
           test -s game-source/index.html
+      - name: Add Android tilt sensor fallback
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("game-source/index.html")
+          s = p.read_text(encoding="utf-8")
+          old = """function onTilt(e){if(e.gamma==null)return;tilt.seen=true;const a=(screen.orientation&&screen.orientation.angle)||window.orientation||0;
+           const v=a==90?e.beta:a==270||a==-90?-e.beta:e.gamma;tilt.s=Math.abs(v)<2?0:clamp(v/24,-1,1)}
+          async function enableTilt(){try{if(window.DeviceOrientationEvent&&DeviceOrientationEvent.requestPermission){if(await DeviceOrientationEvent.requestPermission()!=='granted')throw 0}
+            addEventListener('deviceorientation',onTilt);setTimeout(()=>{if(!tilt.seen&&save.ctrl=='tilt')note(t('tiltno'))},1500)}catch(e){note(t('tiltno'))}}"""
+          new = """function onTilt(e){const a=(screen.orientation&&screen.orientation.angle)||window.orientation||0;
+           const raw=a==90?e.beta:a==270||a==-90?-e.beta:e.gamma;if(!Number.isFinite(raw))return;
+           tilt.seen=true;tilt.s=Math.abs(raw)<2?0:clamp(raw/24,-1,1)}
+          function onMotion(e){if(tilt.seen&&Math.abs(tilt.s)>.02)return;const g=e.accelerationIncludingGravity;if(!g)return;
+           const a=(screen.orientation&&screen.orientation.angle)||window.orientation||0;
+           const raw=(a==90||a==-90)?Math.atan2(-g.y,Math.abs(g.z))*180/Math.PI:Math.atan2(g.x,Math.abs(g.z))*180/Math.PI;
+           if(!Number.isFinite(raw))return;tilt.seen=true;tilt.s=Math.abs(raw)<3?0:clamp(raw/28,-1,1)}
+          async function enableTilt(){try{if(window.DeviceOrientationEvent&&typeof DeviceOrientationEvent.requestPermission==='function'){if(await DeviceOrientationEvent.requestPermission()!=='granted')throw 0}
+            removeEventListener('deviceorientation',onTilt);removeEventListener('devicemotion',onMotion);
+            addEventListener('deviceorientation',onTilt,{passive:true});addEventListener('devicemotion',onMotion,{passive:true});
+            setTimeout(()=>{if(!tilt.seen&&save.ctrl=='tilt')note(t('tiltno'))},2500)}catch(e){note(t('tiltno'))}}"""
+          if old not in s:
+              raise SystemExit("Tilt code pattern not found; refusing to build an unpatched APK")
+          p.write_text(s.replace(old, new, 1), encoding="utf-8")
+          print("Android tilt fallback applied")
+          PY
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
