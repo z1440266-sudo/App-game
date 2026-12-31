@@ -72,6 +72,31 @@ jobs:
           p.write_text(s.replace(old, new, 1), encoding="utf-8")
           print("Android audio import fallback applied")
           PY
+      - name: Make Android touch controls reliable
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("game-source/index.html")
+          s = p.read_text(encoding="utf-8")
+          old = "const phone=matchMedia('(pointer:coarse)').matches;"
+          new = "const phone=matchMedia('(pointer:coarse)').matches||navigator.maxTouchPoints>0||/Android|iPhone|iPad|iPod/i.test(navigator.userAgent);"
+          if old not in s:
+              raise SystemExit("Mobile detection code not found; refusing to build")
+          p.write_text(s.replace(old, new, 1), encoding="utf-8")
+          print("Touch-capable Android devices will receive touch controls")
+          PY
+      - name: Validate game JavaScript syntax
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          s = Path("game-source/index.html").read_text(encoding="utf-8")
+          blocks = re.findall(r"<script\\b[^>]*>([\\s\\S]*?)</script>", s, re.I)
+          if not blocks:
+              raise SystemExit("No inline game script found")
+          Path("/tmp/endless-road-check.js").write_text("\\n".join(blocks), encoding="utf-8")
+          PY
+          node --check /tmp/endless-road-check.js
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -115,8 +140,8 @@ jobs:
                   applicationId 'com.endlessroad.game'
                   minSdk 26
                   targetSdk 28
-                  versionCode 4
-                  versionName '2.2.0'
+                  versionCode 5
+                  versionName '2.3.0'
               }
               compileOptions {
                   sourceCompatibility JavaVersion.VERSION_17
@@ -361,7 +386,7 @@ jobs:
           @'
           {
             "name": "endless-road",
-            "version": "2.1.0",
+            "version": "2.3.0",
             "description": "جاده بی‌پایان",
             "main": "main.js",
             "scripts": { "dist": "electron-builder --win nsis --x64" },
