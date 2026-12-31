@@ -108,11 +108,14 @@ jobs:
           import android.app.Activity;
           import android.os.Bundle;
           import android.content.res.AssetManager;
+          import android.content.Intent;
+          import android.net.Uri;
           import android.view.View;
           import android.widget.FrameLayout;
           import org.mozilla.geckoview.GeckoRuntime;
           import org.mozilla.geckoview.GeckoRuntimeSettings;
           import org.mozilla.geckoview.GeckoSession;
+          import org.mozilla.geckoview.GeckoResult;
           import org.mozilla.geckoview.GeckoView;
           import fi.iki.elonen.NanoHTTPD;
           import java.io.File;
@@ -124,7 +127,10 @@ jobs:
               private GeckoRuntime runtime;
               private GeckoSession session;
               private GameServer server;
+              private GeckoSession.PromptDelegate.FilePrompt pendingFilePrompt;
+              private GeckoResult<GeckoSession.PromptDelegate.PromptResponse> pendingFileResult;
               private static final int PORT = 8765;
+              private static final int FILE_PICKER_REQUEST = 4107;
 
               @Override
               public void onCreate(Bundle savedInstanceState) {
@@ -150,6 +156,26 @@ jobs:
                           .build();
                       runtime = GeckoRuntime.create(this, settings);
                       session = new GeckoSession();
+                      session.setPromptDelegate(new GeckoSession.PromptDelegate() {
+                          @Override
+                          public GeckoResult<PromptResponse> onFilePrompt(
+                                  GeckoSession geckoSession, FilePrompt prompt) {
+                              pendingFilePrompt = prompt;
+                              pendingFileResult = new GeckoResult<>();
+                              Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                              picker.addCategory(Intent.CATEGORY_OPENABLE);
+                              picker.setType("audio/*");
+                              picker.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,
+                                  prompt.type == FilePrompt.Type.MULTIPLE);
+                              try {
+                                  startActivityForResult(picker, FILE_PICKER_REQUEST);
+                              } catch (Exception error) {
+                                  pendingFileResult.complete(prompt.dismiss());
+                                  pendingFilePrompt = null;
+                              }
+                              return pendingFileResult;
+                          }
+                      });
                       session.open(runtime);
 
                       GeckoView geckoView = new GeckoView(this);
@@ -160,6 +186,35 @@ jobs:
                       android.util.Log.e("EndlessRoad", "Startup failed", error);
                       finish();
                   }
+              }
+
+              @Override
+              protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+                  super.onActivityResult(requestCode, resultCode, data);
+                  if (requestCode != FILE_PICKER_REQUEST || pendingFilePrompt == null ||
+                          pendingFileResult == null) return;
+
+                  GeckoSession.PromptDelegate.FilePrompt prompt = pendingFilePrompt;
+                  GeckoResult<GeckoSession.PromptDelegate.PromptResponse> result = pendingFileResult;
+                  pendingFilePrompt = null;
+                  pendingFileResult = null;
+
+                  if (resultCode == RESULT_OK && data != null) {
+                      java.util.ArrayList<Uri> selected = new java.util.ArrayList<>();
+                      if (data.getClipData() != null) {
+                          for (int i = 0; i < data.getClipData().getItemCount(); i++) {
+                              Uri uri = data.getClipData().getItemAt(i).getUri();
+                              if (uri != null) selected.add(uri);
+                          }
+                      } else if (data.getData() != null) {
+                          selected.add(data.getData());
+                      }
+                      if (!selected.isEmpty()) {
+                          result.complete(prompt.confirm(this, selected.toArray(new Uri[0])));
+                          return;
+                      }
+                  }
+                  result.complete(prompt.dismiss());
               }
 
               private void copyAssets(AssetManager assets, String assetPath, File destination) throws IOException {
