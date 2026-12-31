@@ -57,16 +57,16 @@ jobs:
             const id='u'+Date.now()+Math.random().toString(36).slice(2,6),name=f.name.replace(/\\.[^.]+$/,'');playlist.push({id,name,url:URL.createObjectURL(f),own:true});first=first||id;
             dbDo('readwrite',s=>s.put({id,name,blob:f}))}
            if(first){save.track=first;save.mute=false;persist();playMusic()}musicUI()}"""
-          new = """async function addSongs(files){let first=null;let added=0;for(const f of Array.from(files||[])){if(!f||typeof f.size!=='number'||f.size<=0)continue;
-            const rawName=(typeof f.name==='string'&&f.name.trim())?f.name.trim():'آهنگ '+(added+1);
+          new = """async function addSongs(files){let first=null;const pending=[];for(let i=0;i<Array.from(files||[]).length;i++){const f=Array.from(files||[])[i];if(!f||typeof f.size!=='number'||f.size<=0)continue;
+            const rawName=(typeof f.name==='string'&&f.name.trim())?f.name.trim():'آهنگ '+(i+1);
             const name=rawName.replace(/\\.[^.]+$/,'')||rawName;
             const id='u'+Date.now()+Math.random().toString(36).slice(2,8);
             let url;try{url=URL.createObjectURL(f)}catch(e){continue}
-            playlist.push({id,name,url,own:true});first=first||id;added++;
-            await dbDo('readwrite',s=>s.put({id,name,blob:f}));
+            playlist.push({id,name,url,own:true});first=first||id;pending.push({id,name,blob:f});
            }
-           if(first){save.track=first;save.mute=false;persist();playMusic()}
-           musicUI();if(!added)note('فایل صوتی قابل خواندن نبود؛ دوباره فایل را انتخاب کن.');}"""
+           if(first){save.track=first;save.mute=false;persist();loaded=null;musicUI();muteUI();playMusic();
+             for(const item of pending)await dbDo('readwrite',s=>s.put(item));
+           }else{musicUI();note('فایل صوتی قابل خواندن نبود؛ دوباره فایل را انتخاب کن.')}}"""
           if old not in s:
               raise SystemExit("Audio import code pattern not found; refusing to build an unpatched APK")
           p.write_text(s.replace(old, new, 1), encoding="utf-8")
@@ -115,8 +115,8 @@ jobs:
                   applicationId 'com.endlessroad.game'
                   minSdk 26
                   targetSdk 28
-                  versionCode 3
-                  versionName '2.1.0'
+                  versionCode 4
+                  versionName '2.2.0'
               }
               compileOptions {
                   sourceCompatibility JavaVersion.VERSION_17
@@ -196,9 +196,8 @@ jobs:
                   );
                   try {
                       File webRoot = new File(getFilesDir(), "www");
-                      if (!new File(webRoot, "index.html").isFile()) {
-                          copyAssets(getAssets(), "www", webRoot);
-                      }
+                      // Refresh bundled game files on every launch so APK updates are applied.
+                      copyAssets(getAssets(), "www", webRoot);
                       server = new GameServer(webRoot);
                       server.start(NanoHTTPD.SOCKET_READ_TIMEOUT, false);
 
