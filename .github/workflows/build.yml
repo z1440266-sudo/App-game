@@ -5,6 +5,7 @@ on:
   push:
     paths:
       - "source/**"
+      - "index.html"
       - ".github/workflows/build.yml"
 
 permissions:
@@ -18,9 +19,8 @@ jobs:
       - name: Extract game source
         run: |
           mkdir -p game-source
-          unzip -o "source/جاده بیپایان.zip" -d game-source
-          test -f game-source/index.html
-          test -f game-source/game.js
+          cp index.html game-source/index.html
+          test -s game-source/index.html
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -243,8 +243,8 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force game-source | Out-Null
-          Expand-Archive -LiteralPath "source/جاده بیپایان.zip" -DestinationPath game-source -Force
-          if (!(Test-Path "game-source/index.html")) { throw "index.html not found in ZIP" }
+          Copy-Item -LiteralPath "index.html" -Destination "game-source/index.html" -Force
+          if (!(Test-Path "game-source/index.html")) { throw "index.html not found in repository root" }
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
