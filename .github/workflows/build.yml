@@ -182,6 +182,7 @@ jobs:
           package com.endlessroad.game;
 
           import android.app.Activity;
+          import android.app.AlertDialog;
           import android.os.Bundle;
           import android.content.res.AssetManager;
           import android.content.Intent;
@@ -232,6 +233,47 @@ jobs:
                       runtime = GeckoRuntime.create(this, settings);
                       session = new GeckoSession();
                       session.setPromptDelegate(new GeckoSession.PromptDelegate() {
+                          @Override
+                          public GeckoResult<PromptResponse> onChoicePrompt(
+                                  GeckoSession geckoSession, ChoicePrompt prompt) {
+                              GeckoResult<PromptResponse> result = new GeckoResult<>();
+                              ChoicePrompt.Choice[] choices = prompt.choices;
+                              if (choices == null || choices.length == 0) {
+                                  result.complete(prompt.dismiss());
+                                  return result;
+                              }
+                              String[] labels = new String[choices.length];
+                              boolean[] checked = new boolean[choices.length];
+                              for (int i = 0; i < choices.length; i++) {
+                                  labels[i] = choices[i].label;
+                                  checked[i] = choices[i].selected;
+                              }
+                              AlertDialog.Builder dialog = new AlertDialog.Builder(MainActivity.this)
+                                  .setTitle("انتخاب")
+                                  .setOnCancelListener(d -> result.complete(prompt.dismiss()));
+                              if (prompt.type == ChoicePrompt.Type.MULTIPLE) {
+                                  java.util.ArrayList<ChoicePrompt.Choice> selected = new java.util.ArrayList<>();
+                                  for (int i = 0; i < choices.length; i++) {
+                                      if (checked[i]) selected.add(choices[i]);
+                                  }
+                                  dialog.setMultiChoiceItems(labels, checked, (d, which, isChecked) -> {
+                                      if (isChecked) {
+                                          if (!selected.contains(choices[which])) selected.add(choices[which]);
+                                      } else {
+                                          selected.remove(choices[which]);
+                                      }
+                                  }).setPositiveButton("تأیید", (d, which) ->
+                                      result.complete(prompt.confirm(selected.toArray(new ChoicePrompt.Choice[0]))))
+                                    .setNegativeButton("لغو", (d, which) ->
+                                      result.complete(prompt.dismiss()));
+                              } else {
+                                  dialog.setItems(labels, (d, which) ->
+                                      result.complete(prompt.confirm(choices[which])));
+                              }
+                              dialog.show();
+                              return result;
+                          }
+
                           @Override
                           public GeckoResult<PromptResponse> onFilePrompt(
                                   GeckoSession geckoSession, FilePrompt prompt) {
