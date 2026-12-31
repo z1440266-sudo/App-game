@@ -47,6 +47,31 @@ jobs:
           p.write_text(s.replace(old, new, 1), encoding="utf-8")
           print("Android tilt fallback applied")
           PY
+      - name: Make Android audio imports tolerant of picker metadata
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("game-source/index.html")
+          s = p.read_text(encoding="utf-8")
+          old = """async function addSongs(files){let first=null;for(const f of files){if(!/^audio\\//.test(f.type)&&!/\\.(mp3|m4a|aac|ogg|wav|flac|opus)$/i.test(f.name))continue;
+            const id='u'+Date.now()+Math.random().toString(36).slice(2,6),name=f.name.replace(/\\.[^.]+$/,'');playlist.push({id,name,url:URL.createObjectURL(f),own:true});first=first||id;
+            dbDo('readwrite',s=>s.put({id,name,blob:f}))}
+           if(first){save.track=first;save.mute=false;persist();playMusic()}musicUI()}"""
+          new = """async function addSongs(files){let first=null;let added=0;for(const f of Array.from(files||[])){if(!f||typeof f.size!=='number'||f.size<=0)continue;
+            const rawName=(typeof f.name==='string'&&f.name.trim())?f.name.trim():'آهنگ '+(added+1);
+            const name=rawName.replace(/\\.[^.]+$/,'')||rawName;
+            const id='u'+Date.now()+Math.random().toString(36).slice(2,8);
+            let url;try{url=URL.createObjectURL(f)}catch(e){continue}
+            playlist.push({id,name,url,own:true});first=first||id;added++;
+            await dbDo('readwrite',s=>s.put({id,name,blob:f}));
+           }
+           if(first){save.track=first;save.mute=false;persist();playMusic()}
+           musicUI();if(!added)note('فایل صوتی قابل خواندن نبود؛ دوباره فایل را انتخاب کن.');}"""
+          if old not in s:
+              raise SystemExit("Audio import code pattern not found; refusing to build an unpatched APK")
+          p.write_text(s.replace(old, new, 1), encoding="utf-8")
+          print("Android audio import fallback applied")
+          PY
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
